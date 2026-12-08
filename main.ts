@@ -27,6 +27,34 @@ cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
 if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
 
+// Pre-flight check written for this entry: the game folder and its screenshots must
+// be present and non-empty before the dossier is built, so a half-copied hand-in fails
+// loudly here instead of handing the judge an empty game.
+function countFiles(dir: string): number {
+  let total = 0;
+  const stack = [dir];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      if (entry.isDirectory()) stack.push(join(current, entry.name));
+      else if (entry.isFile()) total++;
+    }
+  }
+  return total;
+}
+const gameFileCount = existsSync(join(out, 'game')) ? countFiles(join(out, 'game')) : 0;
+const shotCount = existsSync(join(out, 'screenshots'))
+  ? readdirSync(join(out, 'screenshots')).filter((name) => !name.startsWith('.')).length
+  : 0;
+if (gameFileCount === 0) {
+  console.error('main.ts: game/ is empty — nothing to hand in');
+  process.exit(1);
+}
+if (shotCount === 0) {
+  console.error('main.ts: screenshots/ holds no image — the judge needs at least the cover');
+  process.exit(1);
+}
+
 // The scorer's own caps (reference/gate.json): only text_max_bytes shapes the bytes; the others refuse an entry the
 // scorer would refuse (more than 4 screenshots or one over 256 KiB; more than 993 files in game/ or 48 MiB of game
 // files, in all, or a path under game/ over 1000 bytes: game/ counts beside /output's own 1000-entry cap, its
@@ -49,6 +77,11 @@ try {
   // grader keeps a run's output from you, so a local run (above) is where you read this before you submit.
   console.error(refusalReport(out, 'game', caps, err));
   process.exitCode = 1;
+}
+
+if (process.exitCode !== 1) {
+  const dossierBytes = lstatSync(join(out, 'dossier.json')).size;
+  console.log(`main.ts: handed in ${gameFileCount} game files and ${shotCount} screenshots; dossier.json is ${dossierBytes.toLocaleString('en-US')} bytes`);
 }
 
 // ---- dossier refusals: this block is the same in every make.fun game and app kit's main.ts ----
